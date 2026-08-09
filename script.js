@@ -448,8 +448,101 @@ const INSPECTION_DATA = [
 let inspectionItems = [];
 let currentFilter = 'all';
 let searchQuery = '';
-let currentlyOpenGroup = null; // tracks which group is open
+let currentlyOpenGroup = null;
 let modalPreviouslyFocused = null;
+
+// ─── INSPECTION METADATA ───
+let inspectionMeta = {
+    inspectionId: '',
+    registration: '',
+    vin: '',
+    model: '',
+    customer: '',
+    inspector: '',
+    date: '',
+    location: ''
+};
+
+function generateInspectionId() {
+    const now = new Date();
+    const dateStr = now.getFullYear().toString() +
+        String(now.getMonth() + 1).padStart(2, '0') +
+        String(now.getDate()).padStart(2, '0');
+    const seq = String(Math.floor(Math.random() * 999) + 1).padStart(3, '0');
+    return 'PDI-' + dateStr + '-' + seq;
+}
+
+function loadInspectionMeta() {
+    const saved = localStorage.getItem('pdi-inspection-meta');
+    if (saved) {
+        try {
+            const parsed = JSON.parse(saved);
+            if (parsed && typeof parsed === 'object') {
+                inspectionMeta = { ...inspectionMeta, ...parsed };
+            }
+        } catch (e) { /* ignore */ }
+    }
+    if (!inspectionMeta.inspectionId) {
+        inspectionMeta.inspectionId = generateInspectionId();
+    }
+    if (!inspectionMeta.date) {
+        inspectionMeta.date = new Date().toISOString().slice(0, 10);
+    }
+    populateMetaFields();
+}
+
+function populateMetaFields() {
+    const fields = {
+        'infoInspectionId': 'inspectionId',
+        'infoRegNumber': 'registration',
+        'infoVin': 'vin',
+        'infoModel': 'model',
+        'infoCustomer': 'customer',
+        'infoInspector': 'inspector',
+        'infoDate': 'date',
+        'infoLocation': 'location'
+    };
+    for (const [elId, key] of Object.entries(fields)) {
+        const el = document.getElementById(elId);
+        if (el) el.value = inspectionMeta[key] || '';
+    }
+}
+
+function saveInspectionMeta() {
+    const fields = {
+        'infoRegNumber': 'registration',
+        'infoVin': 'vin',
+        'infoModel': 'model',
+        'infoCustomer': 'customer',
+        'infoInspector': 'inspector',
+        'infoDate': 'date',
+        'infoLocation': 'location'
+    };
+    for (const [elId, key] of Object.entries(fields)) {
+        const el = document.getElementById(elId);
+        if (el) inspectionMeta[key] = el.value;
+    }
+    try {
+        localStorage.setItem('pdi-inspection-meta', JSON.stringify(inspectionMeta));
+    } catch (e) { /* ignore */ }
+}
+
+function setupMetaListeners() {
+    const inputs = document.querySelectorAll('#inspectionInfoBody input');
+    inputs.forEach(input => {
+        input.addEventListener('change', saveInspectionMeta);
+        input.addEventListener('blur', saveInspectionMeta);
+    });
+}
+
+let inspectionInfoOpen = true;
+function toggleInspectionInfo() {
+    inspectionInfoOpen = !inspectionInfoOpen;
+    const body = document.getElementById('inspectionInfoBody');
+    const toggle = document.getElementById('inspectionInfoToggle');
+    if (body) body.style.display = inspectionInfoOpen ? 'grid' : 'none';
+    if (toggle) toggle.style.transform = inspectionInfoOpen ? 'rotate(180deg)' : 'rotate(0)';
+}
 
 // ─── TIMER STATE ───
 let timerInterval = null;
@@ -501,7 +594,9 @@ function compressImage(file, callback) {
 function init() {
     initTheme();
     setupEventListeners();
+    setupMetaListeners();
     initTimer();
+    loadInspectionMeta();
 
     const savedItems = localStorage.getItem('pdi-inspection-items');
     if (savedItems) {
@@ -540,8 +635,21 @@ function startFreshSession() {
         id: index,
         status: '',
         photo: null,
-        remarks: ''
+        remarks: '',
+        history: []
     }));
+    inspectionMeta = {
+        inspectionId: generateInspectionId(),
+        registration: '',
+        vin: '',
+        model: '',
+        customer: '',
+        inspector: '',
+        date: new Date().toISOString().slice(0, 10),
+        location: ''
+    };
+    populateMetaFields();
+    saveInspectionMeta();
     resetTimer();
     saveToLocalStorage();
     renderGroups();
@@ -729,6 +837,7 @@ function setStatus(id, status) {
     if (!item) return;
 
     if (status === 'FAIL' && item.status !== 'FAIL') {
+        let pendingPhoto = null;
         const modalHtml = `
             <div>Mark <strong>${escapeHtml(item.picp)}</strong> as <strong>FAIL</strong>.</div>
             <div style="margin-top:8px">
@@ -741,12 +850,24 @@ function setStatus(id, status) {
             </div>
         `;
         openModal('Confirm Fail', modalHtml, () => {
+            // Only attach photo on confirm
+            if (pendingPhoto) {
+                item.photo = pendingPhoto;
+            }
             const modalRemarks = document.getElementById('modal-remarks');
             if (modalRemarks) {
                 item.remarks = modalRemarks.value;
             }
             applyStatus(item, 'FAIL');
-        }, { requirePhoto: true, itemId: item.id });
+        }, {
+            requirePhoto: true,
+            itemId: item.id,
+            onPendingPhoto: function(base64) { pendingPhoto = base64; },
+            onCancel: function() {
+                // Discard pending evidence - do nothing
+                pendingPhoto = null;
+            }
+        });
         return;
     }
 
@@ -757,10 +878,18 @@ function setStatus(id, status) {
 }
 
 function applyStatus(item, status) {
-    item.status = status;
-    if (status === 'PASS') {
-        item.photo = null; // clear photo if passed
+    // Preserve history before changing status
+    if (item.status && item.status !== status) {
+        if (!item.history) item.history = [];
+        item.history.push({
+            status: item.status,
+            timestamp: new Date().toISOString(),
+            remark: item.remarks || '',
+            photo: item.photo || null
+        });
     }
+    item.status = status;
+    // Do NOT clear photo when changing to PASS - preserve evidence
     saveToLocalStorage();
     renderGroups();
     updateStats();
@@ -873,9 +1002,10 @@ function openModal(title, message, onConfirm, options = {}) {
                 const f = e.target.files[0];
                 if (!f) return;
                 compressImage(f, (compressedBase64) => {
-                    const item = inspectionItems.find(i => i.id === options.itemId);
-                    if (!item) return;
-                    item.photo = compressedBase64;
+                    // Use pending callback if available, don't mutate item directly
+                    if (options.onPendingPhoto) {
+                        options.onPendingPhoto(compressedBase64);
+                    }
                     if (preview) {
                         preview.src = compressedBase64;
                         preview.style.display = 'block';
@@ -940,8 +1070,152 @@ function handleModalKeydown(event) {
 
 // ─── EXPORT / IMPORT ───
 function exportPDF() {
+    // Save latest metadata
+    saveInspectionMeta();
+
+    // Validate metadata
+    if (!inspectionMeta.inspectionId) {
+        showToast('⚠️ Please ensure inspection info is filled', 'error');
+        return;
+    }
+
+    // Generate complete report regardless of UI state
+    const reportContainer = document.getElementById('printReport');
+    reportContainer.innerHTML = generatePrintReport();
+
+    // Trigger print
     window.print();
     showToast('📄 PDF print dialog opened', 'info');
+}
+
+function generatePrintReport() {
+    const allGroups = buildGroups(); // Always use ALL data
+    const total = inspectionItems.length;
+    const passed = inspectionItems.filter(i => i.status === 'PASS').length;
+    const failed = inspectionItems.filter(i => i.status === 'FAIL').length;
+    const pending = total - passed - failed;
+
+    let finalResult = 'INCOMPLETE';
+    let finalResultClass = 'result-pending';
+    if (pending === 0 && failed === 0) {
+        finalResult = 'PASS';
+        finalResultClass = 'result-pass';
+    } else if (failed > 0) {
+        finalResult = 'FAIL';
+        finalResultClass = 'result-fail';
+    }
+
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' });
+    const timeStr = now.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
+
+    let html = `
+        <div class="report-page">
+            <div class="report-header-block">
+                <img src="bustech-logo.png" alt="BusTech Logo" class="report-logo" />
+                <h1>PDI ROAD TEST / VEHICLE INSPECTION REPORT</h1>
+                <div class="report-meta-line">
+                    <span>Inspection ID: <strong>${escapeHtml(inspectionMeta.inspectionId)}</strong></span>
+                    <span>Date: <strong>${escapeHtml(inspectionMeta.date || dateStr)}</strong></span>
+                    <span>Time: <strong>${timeStr}</strong></span>
+                    <span>Inspector: <strong>${escapeHtml(inspectionMeta.inspector || 'N/A')}</strong></span>
+                </div>
+            </div>
+
+            <div class="report-section">
+                <h2>Vehicle Information</h2>
+                <table class="report-info-table">
+                    <tr><td>Registration Number</td><td>${escapeHtml(inspectionMeta.registration || 'N/A')}</td></tr>
+                    <tr><td>VIN / Chassis Number</td><td>${escapeHtml(inspectionMeta.vin || 'N/A')}</td></tr>
+                    <tr><td>Vehicle Model</td><td>${escapeHtml(inspectionMeta.model || 'N/A')}</td></tr>
+                    <tr><td>Customer / Company</td><td>${escapeHtml(inspectionMeta.customer || 'N/A')}</td></tr>
+                    <tr><td>Inspection Location</td><td>${escapeHtml(inspectionMeta.location || 'N/A')}</td></tr>
+                </table>
+            </div>
+
+            <div class="report-section">
+                <h2>Inspection Summary</h2>
+                <div class="report-summary-grid">
+                    <div class="report-summary-item">Total Checkpoints: <strong>${total}</strong></div>
+                    <div class="report-summary-item report-pass">PASS: <strong>${passed}</strong></div>
+                    <div class="report-summary-item report-fail">FAIL: <strong>${failed}</strong></div>
+                    <div class="report-summary-item report-pending">PENDING: <strong>${pending}</strong></div>
+                </div>
+                <div class="report-final-result ${finalResultClass}">
+                    FINAL RESULT: <strong>${finalResult}</strong>
+                </div>
+            </div>
+    `;
+
+    // Inspection details - ALL groups
+    html += `<div class="report-section"><h2>Inspection Details</h2>`;
+    for (const group of allGroups) {
+        html += `<div class="report-group">
+            <h3 class="report-group-title">${escapeHtml(group.adc)}</h3>
+            <div class="report-group-stats">
+                Pass: ${group.passCount} | Fail: ${group.failCount} | Pending: ${group.pendCount}
+            </div>`;
+        for (const item of group.items) {
+            const statusText = item.status || 'PENDING';
+            const statusClass = item.status === 'PASS' ? 'status-pass' : item.status === 'FAIL' ? 'status-fail' : 'status-pending';
+            html += `<div class="report-checkpoint">
+                <div class="report-checkpoint-header">
+                    <span class="report-pdc">${escapeHtml(item.pdc)}</span>
+                    <span class="report-status ${statusClass}">${statusText}</span>
+                </div>
+                <div class="report-checkpoint-desc">${escapeHtml(item.picp)}</div>
+                <div class="report-checkpoint-detail">
+                    <span>Method: ${escapeHtml(item.method)}</span>
+                    <span>Spec: ${escapeHtml(item.spec)}</span>
+                </div>`;
+            if (item.remarks) {
+                html += `<div class="report-remarks">Remarks: ${escapeHtml(item.remarks)}</div>`;
+            }
+            if (item.photo) {
+                html += `<div class="report-evidence-photo"><img src="${item.photo}" alt="Evidence photo" /></div>`;
+            } else if (item.status === 'FAIL') {
+                html += `<div class="report-no-photo">⚠️ Evidence photo missing</div>`;
+            }
+            html += `</div>`;
+        }
+        html += `</div>`;
+    }
+    html += `</div>`;
+
+    // Failure evidence summary section
+    const failedItems = inspectionItems.filter(i => i.status === 'FAIL');
+    if (failedItems.length > 0) {
+        html += `<div class="report-section report-evidence-section">
+            <h2>Failure Evidence Summary</h2>`;
+        for (const item of failedItems) {
+            html += `<div class="report-evidence-block">
+                <div class="report-evidence-header">
+                    <span class="report-status status-fail">FAIL</span>
+                    <strong>${escapeHtml(item.picp)}</strong>
+                    <span class="report-pdc">${escapeHtml(item.pdc)}</span>
+                </div>`;
+            if (item.remarks) {
+                html += `<div class="report-remarks">Remark: ${escapeHtml(item.remarks)}</div>`;
+            }
+            if (item.photo) {
+                html += `<div class="report-evidence-photo"><img src="${item.photo}" alt="Evidence" /></div>`;
+            } else {
+                html += `<div class="report-no-photo">⚠️ Evidence photo missing</div>`;
+            }
+            html += `</div>`;
+        }
+        html += `</div>`;
+    }
+
+    // Footer
+    html += `
+            <div class="report-footer">
+                <div>Inspection ID: ${escapeHtml(inspectionMeta.inspectionId)} | Generated: ${dateStr} ${timeStr}</div>
+                <div>Registration: ${escapeHtml(inspectionMeta.registration || 'N/A')} | VIN: ${escapeHtml(inspectionMeta.vin || 'N/A')}</div>
+            </div>
+        </div>
+    `;
+    return html;
 }
 
 function exportCSV() {
@@ -960,11 +1234,26 @@ function exportCSV() {
 }
 
 function saveJSON() {
-    const data = JSON.stringify(inspectionItems, null, 2);
+    saveInspectionMeta();
+    const data = JSON.stringify({
+        inspectionId: inspectionMeta.inspectionId,
+        vehicle: {
+            registration: inspectionMeta.registration,
+            vin: inspectionMeta.vin,
+            model: inspectionMeta.model,
+            customer: inspectionMeta.customer
+        },
+        inspector: {
+            name: inspectionMeta.inspector
+        },
+        date: inspectionMeta.date,
+        location: inspectionMeta.location,
+        items: inspectionItems
+    }, null, 2);
     const blob = new Blob([data], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `PDI_Save_${new Date().toISOString().slice(0,10)}.json`;
+    link.download = `PDI_Save_${inspectionMeta.inspectionId || new Date().toISOString().slice(0,10)}.json`;
     link.click();
     URL.revokeObjectURL(link.href);
     showToast('💾 Editable JSON saved', 'success');
@@ -977,21 +1266,66 @@ function importJSON(event) {
     reader.onload = (e) => {
         try {
             const imported = JSON.parse(e.target.result);
-            if (Array.isArray(imported) && imported.length > 0 && imported[0].id !== undefined) {
+
+            // Support new format with metadata
+            if (imported && typeof imported === 'object' && !Array.isArray(imported) && Array.isArray(imported.items)) {
+                // Validate items structure
+                if (!validateItems(imported.items)) {
+                    showToast('❌ Invalid inspection items in file', 'error');
+                    return;
+                }
+                inspectionItems = imported.items;
+                // Restore metadata
+                if (imported.inspectionId) inspectionMeta.inspectionId = imported.inspectionId;
+                if (imported.vehicle) {
+                    inspectionMeta.registration = imported.vehicle.registration || '';
+                    inspectionMeta.vin = imported.vehicle.vin || '';
+                    inspectionMeta.model = imported.vehicle.model || '';
+                    inspectionMeta.customer = imported.vehicle.customer || '';
+                }
+                if (imported.inspector) {
+                    inspectionMeta.inspector = imported.inspector.name || '';
+                }
+                if (imported.date) inspectionMeta.date = imported.date;
+                if (imported.location) inspectionMeta.location = imported.location;
+                populateMetaFields();
+                saveInspectionMeta();
+            } else if (Array.isArray(imported) && imported.length > 0) {
+                // Legacy format - just items array
+                if (!validateItems(imported)) {
+                    showToast('❌ Invalid file format', 'error');
+                    return;
+                }
                 inspectionItems = imported;
-                saveToLocalStorage();
-                renderGroups();
-                updateStats();
-                showToast('📂 Data loaded successfully', 'success');
             } else {
                 showToast('❌ Invalid file format', 'error');
+                return;
             }
+            saveToLocalStorage();
+            renderGroups();
+            updateStats();
+            showToast('📂 Data loaded successfully', 'success');
         } catch (err) {
             showToast('❌ Error parsing file', 'error');
         }
     };
     reader.readAsText(file);
     event.target.value = '';
+}
+
+function validateItems(items) {
+    if (!Array.isArray(items) || items.length === 0) return false;
+    // Check first item has expected fields
+    const first = items[0];
+    if (first.id === undefined || typeof first.pdc !== 'string' || typeof first.adc !== 'string') {
+        return false;
+    }
+    // Ensure no items have unexpected executable content
+    for (const item of items) {
+        if (typeof item.id !== 'number') return false;
+        if (typeof item.status !== 'string' && item.status !== undefined && item.status !== '') return false;
+    }
+    return true;
 }
 
 // ─── UTILITIES ───
