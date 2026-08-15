@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes" />
+    <meta name="theme-color" content="#0057B8" />
+    <title>BusTech Engineering · Road Test PDI</title>
+    <link rel="stylesheet" href="road-test.css" />
+    <link rel="manifest" href="../manifest.json" />
+    <link rel="icon" href="../bustech-logo.png" type="image/png" />
+    <link rel="apple-touch-icon" href="../bustech-logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+</head>
+<body>
+    <!-- HEADER -->
+    <header class="app-header">
+        <div class="top-row">
+            <div class="brand">
+                <img src="../bustech-logo.png" alt="BusTech Engineering Logo" class="company-logo" />
+                <div class="brand-text">
+                    <span class="app-name">Road Test PDI</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button onclick="toggleDarkMode()" title="Theme" aria-label="Toggle theme"><i class="fas fa-moon"></i></button>
+            </div>
+        </div>
+        <div class="subtitle">
+            <i class="fas fa-road"></i> Chassis Level-2 · Road Test Inspection
+        </div>
+    </header>
+
+    <!-- PROGRESS BAR -->
+    <section class="progress-section" id="progressSection">
+        <div class="progress-bar-wrap">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        <div class="stats-grid" id="statsGrid">
+            <div class="stat-item"><div class="stat-number total" id="totalCount">0</div><div class="stat-label">Total</div></div>
+            <div class="stat-item"><div class="stat-number completed" id="completedCount">0</div><div class="stat-label">Done</div></div>
+            <div class="stat-item"><div class="stat-number passed" id="passedCount">0</div><div class="stat-label">Pass</div></div>
+            <div class="stat-item"><div class="stat-number failed" id="failedCount">0</div><div class="stat-label">Fail</div></div>
+            <div class="stat-item"><div class="stat-number pending" id="pendingCount">0</div><div class="stat-label">Remaining</div></div>
+        </div>
+    </section>
+
+    <!-- INSPECTION INFO -->
+    <section class="inspection-info" id="inspectionInfo">
+        <h2><i class="fas fa-clipboard-list"></i> Vehicle / Inspection Information</h2>
+        <div class="info-grid" id="infoGrid">
+            <div class="info-field"><label>Inspection ID</label><input type="text" id="infoInspectionId" readonly /></div>
+            <div class="info-field"><label>Registration Number</label><input type="text" id="infoRegNumber" placeholder="e.g. KL-07-AB-1234" /></div>
+            <div class="info-field"><label>VIN / Chassis Number</label><input type="text" id="infoVin" placeholder="e.g. ABC123456789" /></div>
+            <div class="info-field"><label>Vehicle Model</label><input type="text" id="infoModel" placeholder="e.g. BusTech CDi" /></div>
+            <div class="info-field"><label>Customer / Company</label><input type="text" id="infoCustomer" placeholder="e.g. Transit Corp" /></div>
+            <div class="info-field"><label>Inspector Name</label><input type="text" id="infoInspector" placeholder="e.g. John Smith" /></div>
+            <div class="info-field"><label>Inspection Date</label><input type="date" id="infoDate" /></div>
+            <div class="info-field"><label>Location</label><input type="text" id="infoLocation" placeholder="e.g. Brisbane Depot" /></div>
+        </div>
+        <div class="info-actions">
+            <button class="btn-primary" onclick="saveInspectionInfo()"><i class="fas fa-save"></i> Save Info</button>
+        </div>
+        <div class="no-inspection-msg" id="noInspectionMsg" style="display:none;">
+            <p><i class="fas fa-exclamation-triangle"></i> No inspection data found. Please enter details above or return to the PDI Dashboard.</p>
+            <a href="../" class="btn-outline"><i class="fas fa-arrow-left"></i> Back to PDI Dashboard</a>
+        </div>
+    </section>
+
+    <!-- CATEGORY NAVIGATION -->
+    <nav class="category-nav" id="categoryNav">
+        <h3>Jump to Category</h3>
+        <div class="category-list" id="categoryList"></div>
+    </nav>
+
+    <!-- CHECKLIST CONTAINER -->
+    <main class="checklist-container" id="checklistContainer"></main>
+
+    <!-- SECTION NAVIGATION -->
+    <div class="section-nav" id="sectionNav">
+        <button class="btn-outline" id="btnPrev" onclick="navigateSection(-1)"><i class="fas fa-chevron-left"></i> Previous</button>
+        <span class="section-indicator" id="sectionIndicator">1 / 15</span>
+        <button class="btn-outline" id="btnNext" onclick="navigateSection(1)">Next <i class="fas fa-chevron-right"></i></button>
+    </div>
+
+    <!-- BOTTOM BAR -->
+    <div class="bottom-bar">
+        <a href="../" class="btn-outline"><i class="fas fa-arrow-left"></i> Dashboard</a>
+        <button class="btn-primary" onclick="completeRoadTest()"><i class="fas fa-check-circle"></i> Complete</button>
+    </div>
+
+    <!-- TOAST -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- COMPLETION MODAL -->
+    <div class="modal-overlay" id="modalOverlay" style="display:none;">
+        <div class="modal">
+            <h2 id="modalTitle">Road Test Summary</h2>
+            <div id="modalContent"></div>
+            <div class="modal-actions">
+                <button class="btn-outline" onclick="closeModal()">Cancel</button>
+                <button class="btn-primary" id="modalConfirmBtn">Confirm Completion</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="road-test-data.js"></script>
+    <script src="road-test.js"></script>
+</body>
+</html>

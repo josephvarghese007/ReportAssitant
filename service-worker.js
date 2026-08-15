@@ -1,11 +1,16 @@
-const CACHE_NAME = 'report-assistant-v1';
+const CACHE_NAME = 'report-assistant-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './style.css',
   './script.js',
   './bustech-logo.png',
-  './manifest.json'
+  './manifest.json',
+  './road-test/',
+  './road-test/index.html',
+  './road-test/road-test.css',
+  './road-test/road-test.js',
+  './road-test/road-test-data.js'
 ];
 
 self.addEventListener('install', (event) => {
